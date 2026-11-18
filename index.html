@@ -12,20 +12,71 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
-  html,body{margin:0;height:100%;background:#16181d}
+  html,body{margin:0;height:100%;background:#16181d;font-family:system-ui,sans-serif}
   iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#f4f5f7}
-  #carregando{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
-    color:#fff;font:600 18px system-ui,sans-serif}
-  #carregando b{color:#d6452b}
+  #carregando{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:18px}
+  #carregando b{color:#3cb83d}
+  #instalar{position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:10;
+    display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;
+    background:#16181d;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:14px;line-height:1.35}
+  #instalar[hidden]{display:none}
+  #instalar img{width:42px;height:42px;border-radius:10px;flex:none}
+  #instalar .txt{flex:1}
+  #instalar .txt b{display:block;font-size:15px}
+  #instalar button{border:0;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+  #btnInstalar{background:#3cb83d;color:#fff;padding:9px 14px}
+  #btnFechar{background:none;color:#9ca3af;font-size:20px;padding:4px 6px}
 </style>
 </head>
 <body>
 <div id="carregando">Podium&nbsp;·&nbsp;<b>Agendados</b></div>
 <iframe id="app" allow="clipboard-write"
-  src="https://script.google.com/macros/s/AKfycbxmfqHZ3MkRrufwsgL8-OGa0_RBKF8Js_mU8r_DR8XrvohUuokINVTrybAwHZVoN6w/exec"
+  src="https://script.google.com/macros/s/AKfycbxmfqHZ3MkRrufwsgL8-OGa0_RBKF8Js_mU8r_DR8XrvohUuokINVTrybAwHZVoN6w/exec?app=1"
   onload="document.getElementById('carregando').remove()"></iframe>
+
+<div id="instalar" hidden>
+  <img src="icon-192.png" alt="">
+  <div class="txt"><b>Instale o app Agendados</b><span id="instrucao">Abre direto da tela inicial, em tela cheia.</span></div>
+  <button id="btnInstalar" hidden>Instalar</button>
+  <button id="btnFechar" aria-label="Fechar">✕</button>
+</div>
+
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+  (function () {
+    var caixa = document.getElementById('instalar');
+    var btn = document.getElementById('btnInstalar');
+    var instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    var fechouEm = 0;
+    try { fechouEm = +localStorage.getItem('aviso_instalar') || 0; } catch (e) {}
+    var recente = Date.now() - fechouEm < 3 * 24 * 3600 * 1000; // não insiste por 3 dias
+    if (instalado || recente) return;
+
+    var pedido = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault(); pedido = e;
+      btn.hidden = false; caixa.hidden = false;
+    });
+
+    var iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    if (iphone) {
+      document.getElementById('instrucao').textContent =
+        'Toque em Compartilhar (quadrado com seta) e depois em "Adicionar à Tela de Início".';
+      caixa.hidden = false;
+    }
+
+    btn.onclick = function () {
+      if (!pedido) return;
+      pedido.prompt();
+      pedido.userChoice.then(function () { caixa.hidden = true; pedido = null; });
+    };
+    document.getElementById('btnFechar').onclick = function () {
+      caixa.hidden = true;
+      try { localStorage.setItem('aviso_instalar', Date.now()); } catch (e) {}
+    };
+    window.addEventListener('appinstalled', function () { caixa.hidden = true; });
+  })();
 </script>
 </body>
 </html>
