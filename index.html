@@ -44,6 +44,14 @@
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 
+  // contador de carros em loja vindo do Agendados (aparece no título da aba e no ícone)
+  window.addEventListener('message', function (e) {
+    if (!e.data || typeof e.data.podiumEmLoja !== 'number') return;
+    var n = e.data.podiumEmLoja;
+    document.title = (n ? '(' + n + ') 🚗 ' : '') + 'Podium · Agendados';
+    try { if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (x) {}
+  });
+
   (function () {
     var caixa = document.getElementById('instalar');
     var btn = document.getElementById('btnInstalar');
