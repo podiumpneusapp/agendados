@@ -26,6 +26,13 @@
   #instalar button{border:0;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
   #btnInstalar{background:#3cb83d;color:#fff;padding:9px 14px}
   #btnFechar{background:none;color:#9ca3af;font-size:20px;padding:4px 6px}
+  #avisos{position:fixed;left:10px;right:10px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:10;display:flex;align-items:center;gap:10px;
+    padding:12px 14px;border-radius:14px;background:#16181d;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:14px;line-height:1.35}
+  #avisos[hidden]{display:none}
+  #avisos .txt{flex:1}
+  #avisos button{border:0;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+  #btnAvisos{background:#3cb83d;color:#fff;padding:9px 14px}
+  #fecharAvisos{background:none;color:#9ca3af;font-size:20px;padding:4px 6px}
 </style>
 </head>
 <body>
@@ -41,6 +48,13 @@
   <button id="btnFechar" aria-label="Fechar">✕</button>
 </div>
 
+<div id="avisos" hidden>
+  <div class="txt"><b>🔔 Avisos de novos agendamentos</b><br><span id="avisosTxt">Receba no celular quando entrar um agendamento na sua loja.</span></div>
+  <button id="btnAvisos">Ativar</button>
+  <button id="fecharAvisos" aria-label="Fechar">✕</button>
+</div>
+
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 
@@ -84,6 +98,78 @@
       try { localStorage.setItem('aviso_instalar', Date.now()); } catch (e) {}
     };
     window.addEventListener('appinstalled', function () { caixa.hidden = true; });
+  })();
+
+  // ---------- avisos de novo agendamento (OneSignal) ----------
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  OneSignalDeferred.push(function (OneSignal) {
+    return OneSignal.init({
+      appId: '64e892ab-18a2-41bb-bfc9-0ae8c99595bf',
+      safari_web_id: 'web.onesignal.auto.4b99c5db-a7c9-461a-8333-facb0838095d',
+      serviceWorkerPath: 'agendados/sw.js',
+      serviceWorkerParam: { scope: '/agendados/' },
+      notifyButton: { enable: false }
+    });
+  });
+  (function () {
+    var caixa = document.getElementById('avisos'), btn = document.getElementById('btnAvisos'), txt = document.getElementById('avisosTxt');
+    var iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    var instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    var usuario = null;
+    // manda uma mensagem para o Agendados (que fica em frames dentro de frames do Google)
+    function paraOApp(msg) {
+      (function walk(w) { try { for (var i = 0; i < w.frames.length; i++) { w.frames[i].postMessage(msg, '*'); walk(w.frames[i]); } } catch (e) {} })(window);
+    }
+    function ligado(OneSignal) { return OneSignal.Notifications.permission === true && OneSignal.User.PushSubscription.optedIn === true; }
+    function atualiza(OneSignal) {
+      var podeTer = usuario && usuario.recebe;
+      var on = podeTer && ligado(OneSignal);
+      paraOApp({ podiumNotif: !podeTer ? 'indisponivel' : (on ? 'on' : 'off') });
+      var fechou = 0; try { fechou = +localStorage.getItem('aviso_notif') || 0; } catch (e) {}
+      var semPermissao = podeTer && OneSignal.Notifications.permission !== true;
+      if (iphone && !instalado) { txt.textContent = 'No iPhone, os avisos só funcionam com o app na Tela de Início (Compartilhar > Adicionar à Tela de Início).'; btn.hidden = true; }
+      else { btn.hidden = false; }
+      caixa.hidden = !semPermissao || Date.now() - fechou < 24 * 3600 * 1000;
+    }
+    async function liga(OneSignal) {
+      if (iphone && !instalado) { caixa.hidden = false; return; }
+      try {
+        if (OneSignal.Notifications.permission !== true) await OneSignal.Notifications.requestPermission();
+        if (OneSignal.Notifications.permission === true) await OneSignal.User.PushSubscription.optIn();
+      } catch (err) {}
+      atualiza(OneSignal);
+    }
+    OneSignalDeferred.push(function (OneSignal) {
+      OneSignal.Notifications.addEventListener('permissionChange', function () { atualiza(OneSignal); });
+      OneSignal.User.PushSubscription.addEventListener('change', function () { atualiza(OneSignal); });
+    });
+    window.addEventListener('message', function (e) {
+      if (!e.data) return;
+      if ('podiumUser' in e.data) {
+        usuario = e.data.podiumUser;
+        OneSignalDeferred.push(async function (OneSignal) {
+          try {
+            if (usuario && usuario.recebe) await OneSignal.login(usuario.id); // o servidor manda o aviso para este usuário
+            else await OneSignal.logout();                                   // saiu ou não recebe: este aparelho para de receber
+          } catch (err) {}
+          atualiza(OneSignal);
+        });
+      }
+      if (e.data.podiumNotifToggle) {  // sino do cabeçalho
+        var os = window.OneSignal;
+        if (!os || !os.Notifications || !usuario || !usuario.recebe) return;
+        if (ligado(os)) os.User.PushSubscription.optOut().catch(function () {}).then(function () { atualiza(os); });
+        else liga(os);
+      }
+    });
+    btn.onclick = function () {
+      // chama direto no toque (o iPhone só mostra o pedido de permissão se vier de um toque)
+      var os = window.OneSignal;
+      if (os && os.Notifications) liga(os); else OneSignalDeferred.push(liga);
+    };
+    document.getElementById('fecharAvisos').onclick = function () {
+      caixa.hidden = true; try { localStorage.setItem('aviso_notif', Date.now()); } catch (e) {}
+    };
   })();
 </script>
 </body>

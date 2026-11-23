@@ -1,5 +1,6 @@
-// Necessário para o Chrome oferecer "Instalar app".
-const CACHE = 'agendados-v1';
+// Necessário para o Chrome oferecer "Instalar app" e para os avisos do OneSignal (novo agendamento).
+importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js');
+const CACHE = 'agendados-v2';
 const ARQUIVOS = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
