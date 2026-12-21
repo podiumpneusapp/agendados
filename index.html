@@ -113,30 +113,66 @@
   });
   (function () {
     var caixa = document.getElementById('avisos'), btn = document.getElementById('btnAvisos'), txt = document.getElementById('avisosTxt');
+    var TXT_PADRAO = txt.textContent;
     var iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
     var instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-    var usuario = null;
+    var temSuporte = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+    var usuario = null, pediuAgora = false, ligando = false;
     // manda uma mensagem para o Agendados (que fica em frames dentro de frames do Google)
     function paraOApp(msg) {
       (function walk(w) { try { for (var i = 0; i < w.frames.length; i++) { w.frames[i].postMessage(msg, '*'); walk(w.frames[i]); } } catch (e) {} })(window);
     }
+    function permissaoNavegador() { try { return window.Notification ? Notification.permission : 'unsupported'; } catch (e) { return 'unsupported'; } }
     function ligado(OneSignal) { return OneSignal.Notifications.permission === true && OneSignal.User.PushSubscription.optedIn === true; }
+    // mostra a caixa de avisos com uma mensagem; botao: texto do botão ('' = sem botão)
+    function mostra(msg, botao) {
+      txt.textContent = msg;
+      btn.hidden = !botao; if (botao) btn.textContent = botao;
+      btn.disabled = false;
+      caixa.hidden = false;
+    }
+    // explica por que não dá para ligar neste aparelho; devolve true se não dá
+    function impedimento() {
+      if (iphone && !instalado) { mostra('No iPhone, os avisos só funcionam com o app na Tela de Início: toque em Compartilhar (quadrado com seta) > Adicionar à Tela de Início e abra por lá.', ''); return true; }
+      if (!temSuporte) { mostra('Este navegador não aceita avisos. Abra o app pelo Chrome (Android) ou pelo ícone na Tela de Início (iPhone).', ''); return true; }
+      if (permissaoNavegador() === 'denied') {
+        mostra(iphone
+          ? 'Os avisos estão bloqueados. Vá em Ajustes > Notificações > Agendados, ligue "Permitir Notificações" e toque em Tentar de novo.'
+          : 'Os avisos estão bloqueados neste aparelho. Toque no cadeado ao lado do endereço (ou em Informações do app > Notificações), permita as notificações e toque em Tentar de novo.',
+          'Tentar de novo');
+        return true;
+      }
+      return false;
+    }
     function atualiza(OneSignal) {
       var podeTer = usuario && usuario.recebe;
       var on = podeTer && ligado(OneSignal);
       paraOApp({ podiumNotif: !podeTer ? 'indisponivel' : (on ? 'on' : 'off') });
+      if (ligando) return;
+      if (!podeTer || on) { if (!pediuAgora) caixa.hidden = true; return; }
+      // não ligado: só aparece sozinha 1x por dia; quando a pessoa pede (sino), aparece sempre
       var fechou = 0; try { fechou = +localStorage.getItem('aviso_notif') || 0; } catch (e) {}
-      var semPermissao = podeTer && OneSignal.Notifications.permission !== true;
-      if (iphone && !instalado) { txt.textContent = 'No iPhone, os avisos só funcionam com o app na Tela de Início (Compartilhar > Adicionar à Tela de Início).'; btn.hidden = true; }
-      else { btn.hidden = false; }
-      caixa.hidden = !semPermissao || Date.now() - fechou < 24 * 3600 * 1000;
+      if (!pediuAgora && Date.now() - fechou < 24 * 3600 * 1000) { caixa.hidden = true; return; }
+      if (!impedimento()) mostra(TXT_PADRAO, 'Ativar');
     }
+    // chamado direto no toque do botão desta página (o navegador só mostra o pedido de permissão se vier de um toque)
     async function liga(OneSignal) {
-      if (iphone && !instalado) { caixa.hidden = false; return; }
+      pediuAgora = true;
+      if (impedimento()) return;
+      ligando = true; btn.disabled = true; btn.textContent = 'Ativando…';
       try {
         if (OneSignal.Notifications.permission !== true) await OneSignal.Notifications.requestPermission();
-        if (OneSignal.Notifications.permission === true) await OneSignal.User.PushSubscription.optIn();
-      } catch (err) {}
+        if (permissaoNavegador() === 'denied') { ligando = false; impedimento(); return; }
+        if (OneSignal.Notifications.permission !== true) { ligando = false; mostra('A permissão não foi dada. Toque em Ativar e escolha "Permitir".', 'Ativar'); return; }
+        await OneSignal.User.PushSubscription.optIn();
+        if (usuario && usuario.recebe && OneSignal.User.externalId !== usuario.id) await OneSignal.login(usuario.id);
+        ligando = false;
+        if (ligado(OneSignal)) { mostra('✓ Avisos ligados neste aparelho.', ''); setTimeout(function () { caixa.hidden = true; pediuAgora = false; }, 3000); }
+        else mostra('Não consegui ligar os avisos. Verifique a internet e toque em Tentar de novo.', 'Tentar de novo');
+      } catch (err) {
+        ligando = false;
+        mostra('Não consegui ligar os avisos (' + ((err && err.message) || 'erro') + '). Toque em Tentar de novo.', 'Tentar de novo');
+      }
       atualiza(OneSignal);
     }
     OneSignalDeferred.push(function (OneSignal) {
@@ -155,20 +191,24 @@
           atualiza(OneSignal);
         });
       }
-      if (e.data.podiumNotifToggle) {  // sino do cabeçalho
+      if (e.data.podiumNotifToggle) {  // sino do cabeçalho (fica dentro do Google: não dá para pedir permissão de lá)
         var os = window.OneSignal;
-        if (!os || !os.Notifications || !usuario || !usuario.recebe) return;
-        if (ligado(os)) os.User.PushSubscription.optOut().catch(function () {}).then(function () { atualiza(os); });
-        else liga(os);
+        if (!usuario || !usuario.recebe) return;
+        if (!os || !os.Notifications) { mostra('Carregando os avisos… toque em Ativar em alguns segundos.', 'Ativar'); pediuAgora = true; return; }
+        if (ligado(os)) { os.User.PushSubscription.optOut().catch(function () {}).then(function () { atualiza(os); }); return; }
+        pediuAgora = true;
+        // já tem permissão: liga direto. Sem permissão: mostra a caixa com o botão Ativar (o toque nele pede a permissão)
+        if (os.Notifications.permission === true) liga(os);
+        else if (!impedimento()) mostra('Toque em Ativar e depois em "Permitir" para receber os avisos neste aparelho.', 'Ativar');
       }
     });
     btn.onclick = function () {
-      // chama direto no toque (o iPhone só mostra o pedido de permissão se vier de um toque)
       var os = window.OneSignal;
       if (os && os.Notifications) liga(os); else OneSignalDeferred.push(liga);
     };
     document.getElementById('fecharAvisos').onclick = function () {
-      caixa.hidden = true; try { localStorage.setItem('aviso_notif', Date.now()); } catch (e) {}
+      caixa.hidden = true; pediuAgora = false;
+      try { localStorage.setItem('aviso_notif', Date.now()); } catch (e) {}
     };
   })();
 </script>
