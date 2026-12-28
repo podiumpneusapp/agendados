@@ -56,7 +56,8 @@
 
 <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 <script>
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  // O service worker é registrado pelo OneSignal (agendados/sw.js com o appId na URL). Não registrar 'sw.js' aqui:
+  // isso trocava o do OneSignal por um sem parâmetros e a inscrição dos avisos travava.
 
   // contador de carros em loja vindo do Agendados (aparece no título da aba e no ícone)
   window.addEventListener('message', function (e) {
@@ -159,7 +160,8 @@
     async function liga(OneSignal) {
       pediuAgora = true;
       if (impedimento()) return;
-      ligando = true; btn.disabled = true; btn.textContent = 'Ativando…';
+      ligando = true; mostra('Ativando os avisos…', 'Ativando…'); btn.disabled = true;
+      var demorou = setTimeout(function () { if (ligando) { ligando = false; mostra('O celular não respondeu. Feche o app por completo, abra de novo e toque em Tentar de novo.', 'Tentar de novo'); } }, 20000);
       try {
         if (OneSignal.Notifications.permission !== true) await OneSignal.Notifications.requestPermission();
         if (permissaoNavegador() === 'denied') { ligando = false; impedimento(); return; }
@@ -173,6 +175,7 @@
         ligando = false;
         mostra('Não consegui ligar os avisos (' + ((err && err.message) || 'erro') + '). Toque em Tentar de novo.', 'Tentar de novo');
       }
+      clearTimeout(demorou);
       atualiza(OneSignal);
     }
     OneSignalDeferred.push(function (OneSignal) {
